@@ -77,6 +77,19 @@
     <button data-onglet="notes">📝<span>Notes</span></button>
   </nav>
 
+  <!-- ===== Bouton unique des actions (en bas à droite) ===== -->
+  <button id="btn-actions" class="fab" aria-label="Actions">+<b id="nb-deplacements" class="pastille" hidden></b></button>
+
+  <!-- ===== Fenêtre des actions : menu, formulaires (remplie par app.js) ===== -->
+  <dialog id="action"></dialog>
+
+  <!-- Petit message de confirmation en bas de l'écran -->
+  <div id="toast" class="toast" hidden></div>
+
+  <!-- Listes de suggestions pour les champs Nom et Appellation -->
+  <datalist id="liste-noms"></datalist>
+  <datalist id="liste-appellations"></datalist>
+
   <!-- ===== Fiche détaillée d'un vin (s'ouvre au-dessus) ===== -->
   <dialog id="fiche"></dialog>
 

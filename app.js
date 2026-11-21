@@ -1,6 +1,6 @@
 /*
  * ============================================================
- *  Ma cave — le code de l'application (lecture seule)
+ *  Ma cave — le code de l'application
  * ============================================================
  *
  * Fonctionnement général :
@@ -9,6 +9,8 @@
  *  2. On demande la liste à jour à l'API (Apps Script).
  *  3. On affiche : la cave (avec recherche et filtres), les alertes,
  *     les stats et la feuille Notes.
+ *  4. Le bouton « + » ouvre les actions (ajouter, retirer, déplacer),
+ *     qui écrivent dans le Sheet via l'API (requête POST).
  *
  * Tout le code est « à plat » : des fonctions simples, appelées
  * les unes après les autres. Pas de framework.
@@ -161,6 +163,7 @@ function toutAfficher() {
   afficherAlertes();
   afficherStats();
   afficherNotes();
+  majPastilleDeplacements();
 }
 
 /** Remplit la liste déroulante des régions avec celles présentes dans la cave. */
@@ -181,7 +184,10 @@ function htmlVin(vin) {
   if (classe) badges += `<span class="badge classe">★ ${echapper(nomCourtClassement(classe))}</span>`;
   if (statut === "bientot") badges += `<span class="badge bientot">à boire avant ${vin.finGarde}</span>`;
   if (statut === "depasse") badges += `<span class="badge depasse">garde dépassée (${vin.finGarde})</span>`;
-  if (vin.deplacement) badges += `<span class="badge deplacer">à déplacer : ${echapper(vin.deplacement)}</span>`;
+  if (vin.deplacement) {
+    const dep = lireDeplacement(vin.deplacement);
+    badges += `<span class="badge deplacer">🚚 à déplacer${dep.code ? " · " + echapper(dep.code) : ""}</span>`;
+  }
 
   return `
     <li class="vin ${classeCave(vin.cave)}" data-cave="${echapper(vin.cave)}" data-ligne="${vin.ligne}">
@@ -208,7 +214,7 @@ function afficherListe() {
   if (region) vins = vins.filter((v) => v.region === region);
   if (texte) {
     vins = vins.filter((v) =>
-      simplifier(v.nom + v.appellation + v.region + v.notes + v.annee).includes(texte));
+      [v.nom, v.appellation, v.region, v.notes, v.annee].some((champ) => simplifier(champ).includes(texte)));
   }
 
   // 2. Trier
@@ -365,11 +371,19 @@ function ouvrirFiche(cave, ligne) {
       <dt>Garde</dt><dd>${garde}</dd>
       ${classe ? `<dt>Classement</dt><dd>★ ${echapper(classe.classement)}${
         classe.famille ? `<br><span class="discret">${echapper(classe.famille)}${classe.sousFamille ? " · " + echapper(classe.sousFamille) : ""}</span>` : ""}</dd>` : ""}
-      ${vin.deplacement ? `<dt>À déplacer</dt><dd>${echapper(vin.deplacement)}</dd>` : ""}
+      ${vin.deplacement ? `<dt>À déplacer</dt><dd>🚚 ${texteDeplacement(vin)}</dd>` : ""}
       <dt>Notes</dt><dd>${notes}</dd>
     </dl>
-    <form method="dialog" class="boutons"><button class="principal">Fermer</button></form>`;
+    <div class="boutons">
+      <button type="button" id="f-deplacer">🚚 ${vin.deplacement ? "Modifier le déplacement" : "À déplacer"}</button>
+      <button type="button" id="f-retirer">🍷 Retirer</button>
+      <button type="button" id="f-fermer" class="principal">Fermer</button>
+    </div>`;
   $("#fiche").showModal();
+  // Les boutons de la fiche ouvrent directement l'action, pour ce vin.
+  $("#f-fermer").onclick = () => $("#fiche").close();
+  $("#f-retirer").onclick = () => { $("#fiche").close(); formRetirer(vin); };
+  $("#f-deplacer").onclick = () => { $("#fiche").close(); formMarquer(vin); };
 }
 
 
@@ -423,6 +437,338 @@ document.querySelectorAll(".onglets button").forEach((bouton) => {
 });
 
 
+// ======================================================================
+//  ACTIONS : ajouter, retirer, déplacer  (tout passe par le bouton « + »)
+// ======================================================================
+
+/**
+ * Lit la colonne Déplacement : « x2 · D07 » -> { nombre: 2, code: "D07" }.
+ * « x » seul (ancienne notation) -> nombre 0, qui veut dire « toutes ».
+ */
+function lireDeplacement(texte) {
+  const t = String(texte || "");
+  const nombre = t.match(/x\s*(\d+)/i);
+  const code = t.match(/D\d+/);
+  return { nombre: nombre ? Number(nombre[1]) : 0, code: code ? code[0] : "" };
+}
+
+/** L'autre cave : « Pessac » -> « Parigny ». */
+function autreCave(cave) {
+  return cave === "Pessac" ? "Parigny" : "Pessac";
+}
+
+/** Phrase lisible pour un déplacement : « 2 bouteilles vers Pessac · code D07 ». */
+function texteDeplacement(vin) {
+  const dep = lireDeplacement(vin.deplacement);
+  const nb = dep.nombre || vin.quantite;
+  return `${nb} bouteille${nb > 1 ? "s" : ""} vers ${autreCave(vin.cave)}` +
+    (dep.code ? ` · code <span class="code">${echapper(dep.code)}</span>` : "");
+}
+
+/** Les vins marqués « à déplacer ». */
+function vinsADeplacer() {
+  return donnees ? donnees.vins.filter((v) => v.quantite > 0 && String(v.deplacement || "").trim() !== "") : [];
+}
+
+/** Affiche un petit message quelques secondes. */
+function toast(message) {
+  $("#toast").textContent = message;
+  $("#toast").hidden = false;
+  clearTimeout(toast.minuteur);
+  toast.minuteur = setTimeout(() => { $("#toast").hidden = true; }, 4000);
+}
+
+/**
+ * Envoie une action à l'API (requête POST) et met l'app à jour avec la réponse.
+ * On envoie le JSON comme « texte simple » : c'est ce qu'Apps Script accepte
+ * le mieux depuis un autre site.
+ */
+async function envoyer(action, infos) {
+  const url = lireStockage("apiUrl");
+  const cle = lireStockage("apiCle");
+  const reponse = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify(Object.assign({ cle: cle, action: action }, infos))
+  });
+  const json = await reponse.json();
+  if (!json.ok) throw new Error(json.erreur || "Erreur inconnue");
+
+  // La réponse contient toute la cave à jour : on l'affiche directement.
+  donnees = json;
+  ecrireStockage("derniereLecture", JSON.stringify(json));
+  toutAfficher();
+  return json.message;
+}
+
+/**
+ * Branche un formulaire : à l'envoi, on désactive le bouton, on appelle
+ * fabriquerAction() pour obtenir { action, infos }, on envoie, on ferme.
+ */
+function brancherFormulaire(form, fabriquerAction) {
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const bouton = form.querySelector("button.principal");
+    const erreur = form.querySelector(".erreur");
+    bouton.disabled = true;
+    bouton.textContent = "Enregistrement…";
+    erreur.hidden = true;
+    try {
+      const { action, infos } = fabriquerAction(new FormData(form));
+      const message = await envoyer(action, infos);
+      $("#action").close();
+      toast("✓ " + message);
+    } catch (err) {
+      erreur.textContent = err.message;
+      erreur.hidden = false;
+      bouton.disabled = false;
+      bouton.textContent = "Réessayer";
+    }
+  });
+  // « Annuler » ferme sans rien faire (type="button" : n'envoie pas le formulaire).
+  form.querySelector(".btn-fermer").addEventListener("click", () => $("#action").close());
+}
+
+/** Remplit la fenêtre d'action et l'ouvre. */
+function ouvrirAction(html) {
+  $("#action").innerHTML = html;
+  if (!$("#action").open) $("#action").showModal();
+}
+
+// Boutons de bas de formulaire, toujours les mêmes.
+const BOUTONS_FORM = (texte) => `
+  <p class="erreur" hidden></p>
+  <div class="boutons">
+    <button type="button" class="btn-fermer">Annuler</button>
+    <button class="principal">${texte}</button>
+  </div>`;
+
+
+// ---- 1. Le menu --------------------------------------------------------
+
+function ouvrirMenu() {
+  if (!donnees) { toast("Charge d'abord ta cave (⟳)."); return; }
+  const nb = vinsADeplacer().length;
+  ouvrirAction(`
+    <h2>Que veux-tu faire ?</h2>
+    <div class="menu-actions">
+      <button id="m-ajouter">➕ Ajouter une bouteille<small>Achat, cadeau reçu…</small></button>
+      <button id="m-retirer">🍷 Retirer une bouteille<small>Bue ou offerte</small></button>
+      <button id="m-deplacer">🚚 Déplacements à faire (${nb})<small>Valider ce que tu as emporté</small></button>
+    </div>
+    <div class="boutons"><button type="button" class="btn-fermer">Fermer</button></div>`);
+  $("#m-ajouter").onclick = () => formAjouter();
+  $("#m-retirer").onclick = () => choisirVin("Retirer quelle bouteille ?", formRetirer);
+  $("#m-deplacer").onclick = () => listeDeplacements();
+  $("#action .btn-fermer").onclick = () => $("#action").close();
+}
+
+
+// ---- 2. Ajouter --------------------------------------------------------
+
+function formAjouter() {
+  // Suggestions : les noms et appellations déjà présents (évite les fautes de frappe).
+  const unique = (liste) => [...new Set(liste.filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  $("#liste-noms").innerHTML = unique(donnees.vins.map((v) => v.nom)).map((n) => `<option value="${echapper(n)}">`).join("");
+  $("#liste-appellations").innerHTML = unique(donnees.vins.map((v) => v.appellation)).map((n) => `<option value="${echapper(n)}">`).join("");
+
+  ouvrirAction(`
+    <h2>Ajouter une bouteille</h2>
+    <form class="actions-form">
+      <label>Nom<input name="nom" list="liste-noms" required autocomplete="off"></label>
+      <div class="deux">
+        <label>Année<input name="annee" inputmode="numeric" placeholder="2022"></label>
+        <label>Quantité<input name="quantite" type="number" min="1" value="1" required></label>
+      </div>
+      <label>Appellation<input name="appellation" list="liste-appellations" autocomplete="off"></label>
+      <label>Potentiel de garde<input name="garde" placeholder="5-10 ans (facultatif)"></label>
+      <label>Notes<textarea name="notes" placeholder="Prix, où acheté, cadeau de…"></textarea></label>
+      <label>Cave
+        <select name="cave"><option>Parigny</option><option>Pessac</option></select>
+      </label>
+      <label class="case"><input type="checkbox" name="deplacer"> À déplacer vers l'autre cave</label>
+      <label id="bloc-nb-dep" hidden>Combien à déplacer ?<input name="aDeplacer" type="number" min="1" value="1"></label>
+      ${BOUTONS_FORM("Ajouter")}
+    </form>`);
+
+  const form = $("#action form");
+  // La case « À déplacer » affiche ou cache le nombre.
+  form.deplacer.addEventListener("change", () => {
+    $("#bloc-nb-dep").hidden = !form.deplacer.checked;
+    form.aDeplacer.value = form.quantite.value;
+  });
+  brancherFormulaire(form, (f) => ({
+    action: "ajouter",
+    infos: {
+      nom: f.get("nom"), annee: f.get("annee").trim(), quantite: f.get("quantite"),
+      appellation: f.get("appellation"), garde: f.get("garde"), notes: f.get("notes"),
+      cave: f.get("cave"), aDeplacer: f.get("deplacer") ? f.get("aDeplacer") : 0
+    }
+  }));
+}
+
+
+// ---- 3. Choisir un vin (pour Retirer) ----------------------------------
+
+/** Affiche une recherche + la liste des vins ; un clic appelle suite(vin). */
+function choisirVin(titre, suite) {
+  ouvrirAction(`
+    <h2>${titre}</h2>
+    <input id="recherche-choix" type="search" placeholder="Tape un nom, une année…" autocomplete="off">
+    <ul id="liste-choix" class="liste liste-choix"></ul>
+    <div class="boutons"><button type="button" class="btn-fermer">Annuler</button></div>`);
+  $("#action .btn-fermer").onclick = () => $("#action").close();
+
+  const afficher = () => {
+    const texte = simplifier($("#recherche-choix").value);
+    const vins = donnees.vins
+      .filter((v) => v.quantite > 0 && [v.nom, v.annee, v.appellation].some((c) => simplifier(c).includes(texte)))
+      .sort((a, b) => a.nom.localeCompare(b.nom));
+    $("#liste-choix").innerHTML = vins.map(htmlVin).join("") || '<p class="discret">Aucun vin.</p>';
+  };
+  $("#recherche-choix").addEventListener("input", afficher);
+  // stopPropagation : sinon le clic ouvrirait aussi la fiche du vin.
+  $("#liste-choix").addEventListener("click", (e) => {
+    const li = e.target.closest(".vin");
+    if (!li) return;
+    e.stopPropagation();
+    suite(trouverVin(li.dataset.cave, li.dataset.ligne));
+  });
+  afficher();
+}
+
+/** Retrouve un vin à partir de sa cave et de son numéro de ligne. */
+function trouverVin(cave, ligne) {
+  return donnees.vins.find((v) => v.cave === cave && v.ligne === Number(ligne));
+}
+
+/** Ce qui identifie un vin pour l'API (elle vérifie que la ligne n'a pas bougé). */
+function identite(vin) {
+  return { cave: vin.cave, ligne: vin.ligne, nom: vin.nom, annee: vin.annee };
+}
+
+
+// ---- 4. Retirer --------------------------------------------------------
+
+function formRetirer(vin) {
+  ouvrirAction(`
+    <h2>Retirer : ${echapper(vin.nom)} ${echapper(vin.annee || "")}</h2>
+    <p class="discret">${echapper(vin.cave)} · ${vin.quantite} en cave</p>
+    <form class="actions-form">
+      <label>Combien ?<input name="quantite" type="number" min="1" max="${vin.quantite}" value="1" required></label>
+      <div class="choix">
+        <label><input type="radio" name="motif" value="bue" checked><span>🍷 Bue</span></label>
+        <label><input type="radio" name="motif" value="offerte"><span>🎁 Offerte</span></label>
+      </div>
+      <div class="discret" style="margin-top:10px">Ton avis</div>
+        <div class="choix">
+          <label><input type="radio" name="avis" value="" checked><span>—</span></label>
+          <label><input type="radio" name="avis" value="-"><span>-</span></label>
+          <label><input type="radio" name="avis" value="/"><span>/</span></label>
+          <label><input type="radio" name="avis" value="+"><span>+</span></label>
+          <label><input type="radio" name="avis" value="++"><span>++</span></label>
+        </div>
+      <label>Note (facultatif)<textarea name="note" placeholder="Avec qui, l'occasion, ce que tu en as pensé…"></textarea></label>
+      <label class="case"><input type="checkbox" name="archiver"> <span id="txt-archiver"></span></label>
+      ${BOUTONS_FORM("Valider")}
+    </form>`);
+
+  const form = $("#action form");
+  // Si on retire la dernière bouteille, l'ajout à Terminé est automatique.
+  const majCase = () => {
+    const toutes = Number(form.quantite.value) >= vin.quantite;
+    form.archiver.checked = toutes ? true : form.archiver.checked;
+    form.archiver.disabled = toutes;
+    $("#txt-archiver").textContent = toutes
+      ? "Dernière bouteille : ajoutée à Terminé et retirée de la cave"
+      : "Garder un souvenir dans Terminé (facultatif)";
+  };
+  form.quantite.addEventListener("input", majCase);
+  majCase();
+  // Si tu écris une note ou donnes un avis, on coche « garder un souvenir »
+  // (sinon la note serait perdue). Tu peux toujours décocher.
+  const cocherSouvenir = () => { form.archiver.checked = true; };
+  form.note.addEventListener("input", cocherSouvenir);
+  form.querySelectorAll("[name=avis]").forEach((r) => r.addEventListener("change", cocherSouvenir));
+
+  brancherFormulaire(form, (f) => ({
+    action: "retirer",
+    infos: Object.assign(identite(vin), {
+      quantite: f.get("quantite"), motif: f.get("motif"), avis: f.get("avis"),
+      note: f.get("note"), archiver: form.archiver.checked
+    })
+  }));
+}
+
+
+// ---- 5. Marquer à déplacer (depuis la fiche d'un vin) -------------------
+
+function formMarquer(vin) {
+  const dep = lireDeplacement(vin.deplacement);
+  ouvrirAction(`
+    <h2>À déplacer : ${echapper(vin.nom)} ${echapper(vin.annee || "")}</h2>
+    <p class="discret">De ${echapper(vin.cave)} vers ${autreCave(vin.cave)} · ${vin.quantite} en cave</p>
+    <form class="actions-form">
+      <label>Combien à déplacer ? (0 = annuler)
+        <input name="nombre" type="number" min="0" max="${vin.quantite}" value="${dep.nombre || vin.quantite}" required>
+      </label>
+      ${BOUTONS_FORM("Enregistrer")}
+    </form>`);
+  brancherFormulaire($("#action form"), (f) => ({
+    action: "marquerADeplacer",
+    infos: Object.assign(identite(vin), { nombre: f.get("nombre") })
+  }));
+}
+
+
+// ---- 6. Déplacements à faire -------------------------------------------
+
+function listeDeplacements() {
+  const vins = vinsADeplacer().sort((a, b) => a.cave.localeCompare(b.cave) || a.nom.localeCompare(b.nom));
+  const lignes = vins.map((v) => `
+    <div class="ligne-dep">
+      <div>
+        <b>${echapper(v.nom)} ${echapper(v.annee || "")}</b><br>
+        <span class="discret">${echapper(v.cave)} → ${texteDeplacement(v)}</span>
+      </div>
+      <button data-cave="${echapper(v.cave)}" data-ligne="${v.ligne}">Fait ✓</button>
+    </div>`).join("");
+
+  ouvrirAction(`
+    <h2>Déplacements à faire</h2>
+    ${lignes || '<p class="discret">Rien à déplacer. Pour en ajouter : ouvre la fiche d\'un vin > « À déplacer ».</p>'}
+    <p class="erreur" hidden></p>
+    <div class="boutons"><button type="button" class="btn-fermer">Fermer</button></div>`);
+  $("#action .btn-fermer").onclick = () => $("#action").close();
+
+  // « Fait ✓ » : on déplace tout de suite, puis on rafraîchit la liste.
+  $("#action").querySelectorAll(".ligne-dep button").forEach((bouton) => {
+    bouton.addEventListener("click", async () => {
+      const vin = trouverVin(bouton.dataset.cave, bouton.dataset.ligne);
+      bouton.disabled = true;
+      bouton.textContent = "…";
+      try {
+        toast("✓ " + await envoyer("deplacementFait", identite(vin)));
+        listeDeplacements(); // la liste se met à jour
+      } catch (err) {
+        const erreur = $("#action .erreur");
+        erreur.textContent = err.message;
+        erreur.hidden = false;
+        bouton.disabled = false;
+        bouton.textContent = "Fait ✓";
+      }
+    });
+  });
+}
+
+/** Pastille sur le bouton « + » : nombre de déplacements en attente. */
+function majPastilleDeplacements() {
+  const nb = vinsADeplacer().length;
+  $("#nb-deplacements").textContent = nb;
+  $("#nb-deplacements").hidden = nb === 0;
+}
+
+
 // ---- Branchements (on relie les boutons aux fonctions) -----------
 
 $("#recherche").addEventListener("input", afficherListe);
@@ -431,6 +777,7 @@ $("#filtre-region").addEventListener("change", afficherListe);
 $("#tri").addEventListener("change", afficherListe);
 $("#btn-rafraichir").addEventListener("click", charger);
 $("#btn-reglages").addEventListener("click", ouvrirReglages);
+$("#btn-actions").addEventListener("click", ouvrirMenu);
 
 // Un clic sur un vin (dans la liste ou les alertes) ouvre sa fiche.
 document.addEventListener("click", (e) => {
