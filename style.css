@@ -1,0 +1,122 @@
+/* ===== Couleurs (thème clair, puis sombre automatique) ===== */
+:root {
+  --fond: #faf7f2;
+  --carte: #ffffff;
+  --texte: #2a2024;
+  --discret: #7a6e72;
+  --bordure: #e6dfd8;
+  --vin: #6b1f2a;          /* couleur principale */
+  --or: #a8781e;           /* badge « classé » */
+  --alerte: #b5651d;       /* à boire bientôt */
+  --urgent: #b3261e;       /* garde dépassée */
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fond: #1b1618; --carte: #262022; --texte: #f1eae6; --discret: #a99da1;
+    --bordure: #3a3235; --vin: #d9707e; --or: #e0b45a; --alerte: #e39a55; --urgent: #f07b72;
+  }
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--fond); color: var(--texte);
+  font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  padding-bottom: 80px;           /* place pour la barre d'onglets */
+}
+main { max-width: 760px; margin: 0 auto; padding: 0 16px; }
+.discret { color: var(--discret); font-size: 14px; margin: 4px 0; }
+button, select, input { font: inherit; color: inherit; }
+
+/* ===== En-tête ===== */
+.entete {
+  display: flex; justify-content: space-between; align-items: center;
+  max-width: 760px; margin: 0 auto; padding: 16px;
+}
+.entete h1 { margin: 0; font-size: 24px; color: var(--vin); }
+.actions { display: flex; gap: 8px; }
+.icone {
+  width: 44px; height: 44px; border-radius: 22px; font-size: 20px;
+  border: 1px solid var(--bordure); background: var(--carte); cursor: pointer;
+}
+.bandeau {
+  max-width: 728px; margin: 0 auto 8px; padding: 8px 12px; border-radius: 8px;
+  background: var(--carte); border: 1px solid var(--alerte); font-size: 14px;
+}
+
+/* ===== Recherche et filtres ===== */
+#recherche, select, dialog input {
+  width: 100%; padding: 10px 12px; border-radius: 10px;
+  border: 1px solid var(--bordure); background: var(--carte);
+}
+.filtres { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.filtres #tri { grid-column: span 2; }
+
+/* ===== Liste des vins ===== */
+.liste { list-style: none; padding: 0; margin: 8px 0; }
+.vin {
+  display: flex; gap: 12px; align-items: center; padding: 12px;
+  background: var(--carte); border: 1px solid var(--bordure); border-radius: 12px;
+  margin-bottom: 8px; cursor: pointer;
+}
+.vin .qte {
+  flex: none; width: 40px; height: 40px; border-radius: 20px; display: grid; place-items: center;
+  background: var(--vin); color: var(--fond); font-weight: 700;
+}
+.vin .infos { flex: 1; min-width: 0; }
+.vin .nom { font-weight: 600; overflow-wrap: anywhere; }
+.vin .sous { color: var(--discret); font-size: 14px; }
+.badges { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.badge { font-size: 12px; padding: 2px 8px; border-radius: 10px; border: 1px solid var(--bordure); }
+.badge.classe { border-color: var(--or); color: var(--or); }
+.badge.bientot { border-color: var(--alerte); color: var(--alerte); }
+.badge.depasse { border-color: var(--urgent); color: var(--urgent); }
+.badge.deplacer { border-color: var(--vin); color: var(--vin); }
+
+/* ===== Stats ===== */
+.bloc { background: var(--carte); border: 1px solid var(--bordure); border-radius: 12px; padding: 12px 16px; margin: 8px 0 16px; }
+.bloc h2 { font-size: 16px; margin: 0 0 8px; }
+.barre { display: grid; grid-template-columns: 9em 1fr 2.5em; gap: 8px; align-items: center; font-size: 14px; margin: 4px 0; }
+.barre .piste { height: 10px; border-radius: 5px; background: var(--bordure); overflow: hidden; }
+.barre .rempli { height: 100%; background: var(--vin); }
+.barre .val { text-align: right; font-variant-numeric: tabular-nums; }
+.chiffres { display: flex; gap: 16px; flex-wrap: wrap; }
+.chiffres div { flex: 1; min-width: 90px; }
+.chiffres b { display: block; font-size: 28px; color: var(--vin); }
+
+/* ===== Notes ===== */
+.notes-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.notes-table td, .notes-table th { padding: 6px 4px; border-bottom: 1px solid var(--bordure); text-align: left; }
+.table-defile { overflow-x: auto; }
+
+/* ===== Barre d'onglets ===== */
+.onglets {
+  position: fixed; left: 0; right: 0; bottom: 0; display: flex;
+  background: var(--carte); border-top: 1px solid var(--bordure);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.onglets button {
+  flex: 1; border: 0; background: none; padding: 8px 0 10px; font-size: 20px;
+  display: flex; flex-direction: column; align-items: center; cursor: pointer; position: relative;
+  color: var(--discret);
+}
+.onglets button span { font-size: 12px; }
+.onglets button.actif { color: var(--vin); }
+.pastille {
+  position: absolute; top: 4px; left: 55%; background: var(--urgent); color: #fff;
+  font-size: 11px; border-radius: 9px; padding: 0 6px;
+}
+
+/* ===== Fenêtres (fiche, réglages) ===== */
+dialog {
+  width: min(560px, calc(100% - 32px)); border: 1px solid var(--bordure); border-radius: 16px;
+  background: var(--carte); color: var(--texte); padding: 20px;
+}
+dialog::backdrop { background: rgb(0 0 0 / 0.4); }
+dialog h2 { margin: 0 0 12px; color: var(--vin); }
+dialog label { display: block; margin: 12px 0; font-size: 14px; }
+dialog dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 12px; margin: 0; }
+dialog dt { color: var(--discret); }
+dialog dd { margin: 0; overflow-wrap: anywhere; }
+.boutons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.boutons button { padding: 10px 16px; border-radius: 10px; border: 1px solid var(--bordure); background: var(--carte); cursor: pointer; }
+.boutons .principal { background: var(--vin); color: var(--fond); border-color: var(--vin); }
