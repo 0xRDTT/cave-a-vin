@@ -9,11 +9,14 @@
   --or: #a8781e;           /* badge « classé » */
   --alerte: #b5651d;       /* à boire bientôt */
   --urgent: #b3261e;       /* garde dépassée */
+  --pessac: #2f6b5e;       /* couleur de la cave de Pessac */
+  --parigny: #6b1f2a;      /* couleur de la cave de Parigny */
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --fond: #1b1618; --carte: #262022; --texte: #f1eae6; --discret: #a99da1;
     --bordure: #3a3235; --vin: #d9707e; --or: #e0b45a; --alerte: #e39a55; --urgent: #f07b72;
+    --pessac: #5fb3a1; --parigny: #d9707e;
   }
 }
 
@@ -71,6 +74,12 @@ button, select, input { font: inherit; color: inherit; }
 .badge.bientot { border-color: var(--alerte); color: var(--alerte); }
 .badge.depasse { border-color: var(--urgent); color: var(--urgent); }
 .badge.deplacer { border-color: var(--vin); color: var(--vin); }
+
+/* Une couleur par cave : la bulle de quantité et l'étiquette de la cave. */
+.cave-pessac .qte { background: var(--pessac); }
+.cave-parigny .qte { background: var(--parigny); }
+.badge.cave-pessac { border-color: var(--pessac); color: var(--pessac); }
+.badge.cave-parigny { border-color: var(--parigny); color: var(--parigny); }
 
 /* ===== Stats ===== */
 .bloc { background: var(--carte); border: 1px solid var(--bordure); border-radius: 12px; padding: 12px 16px; margin: 8px 0 16px; }

@@ -118,6 +118,29 @@ function trouverClassement(vin) {
   return (donnees.classement || []).find((c) => simplifier(c.nom) === nom) || null;
 }
 
+/**
+ * Petit nom du classement pour le badge, par exemple « 1855 · 2nd vin ».
+ * On regarde d'abord le texte du classement, puis la famille (le titre de
+ * section de ta feuille Classement).
+ */
+function nomCourtClassement(c) {
+  const texte = (c.classement + " " + (c.famille || "")).toLowerCase();
+  let nom;
+  if (c.classement.toLowerCase().includes("cru bourgeois")) nom = "Cru Bourgeois";
+  else if (texte.includes("1855")) nom = "1855";
+  else if (texte.includes("saint-émilion") || texte.includes("saint-emilion")) nom = "St-Émilion";
+  else if (texte.includes("graves")) nom = "Graves";
+  else if (texte.includes("bourgeois")) nom = "Cru Bourgeois";
+  else nom = "classé";
+  if (texte.includes("second vin")) nom += " · 2nd vin";
+  return nom;
+}
+
+/** Nom de classe CSS pour la couleur d'une cave : "Pessac" -> "cave-pessac". */
+function classeCave(cave) {
+  return "cave-" + simplifier(cave);
+}
+
 /** Protège un texte avant de l'insérer dans la page (évite d'interpréter du HTML). */
 function echapper(texte) {
   return String(texte ?? "").replace(/[&<>"']/g, (c) =>
@@ -154,14 +177,14 @@ function remplirFiltreRegions() {
 function htmlVin(vin) {
   const statut = statutGarde(vin);
   const classe = trouverClassement(vin);
-  let badges = `<span class="badge">${echapper(vin.cave)}</span>`;
-  if (classe) badges += `<span class="badge classe">★ classé</span>`;
+  let badges = `<span class="badge ${classeCave(vin.cave)}">${echapper(vin.cave)}</span>`;
+  if (classe) badges += `<span class="badge classe">★ ${echapper(nomCourtClassement(classe))}</span>`;
   if (statut === "bientot") badges += `<span class="badge bientot">à boire avant ${vin.finGarde}</span>`;
   if (statut === "depasse") badges += `<span class="badge depasse">garde dépassée (${vin.finGarde})</span>`;
   if (vin.deplacement) badges += `<span class="badge deplacer">à déplacer : ${echapper(vin.deplacement)}</span>`;
 
   return `
-    <li class="vin" data-cave="${echapper(vin.cave)}" data-ligne="${vin.ligne}">
+    <li class="vin ${classeCave(vin.cave)}" data-cave="${echapper(vin.cave)}" data-ligne="${vin.ligne}">
       <div class="qte">${vin.quantite}</div>
       <div class="infos">
         <div class="nom">${echapper(vin.nom)} ${vin.annee ? "· " + echapper(vin.annee) : ""}</div>
@@ -194,6 +217,11 @@ function afficherListe() {
   if (tri === "annee") vins.sort((a, b) => (Number(a.annee) || 9999) - (Number(b.annee) || 9999) || parNom(a, b));
   if (tri === "garde") vins.sort((a, b) => (a.finGarde || 9999) - (b.finGarde || 9999) || parNom(a, b));
   if (tri === "quantite") vins.sort((a, b) => b.quantite - a.quantite || parNom(a, b));
+  if (tri === "classe") {
+    // Les classés d'abord, regroupés par classement, puis les autres par nom.
+    const cleClasse = (v) => { const c = trouverClassement(v); return c ? "0" + nomCourtClassement(c) : "1"; };
+    vins.sort((a, b) => cleClasse(a).localeCompare(cleClasse(b)) || parNom(a, b));
+  }
 
   // 3. Afficher
   const bouteilles = vins.reduce((s, v) => s + v.quantite, 0);
@@ -225,6 +253,18 @@ function totauxPar(propriete) {
   return Object.entries(totaux); // [["Bordeaux", 141], ["Loire", 1], ...]
 }
 
+/** Bouteilles par classement (badge court), les plus nombreuses d'abord. */
+function totauxClassement() {
+  const totaux = {};
+  donnees.vins.forEach((v) => {
+    const c = trouverClassement(v);
+    if (!c || v.quantite === 0) return;
+    const nom = nomCourtClassement(c);
+    totaux[nom] = (totaux[nom] || 0) + v.quantite;
+  });
+  return Object.entries(totaux).sort((a, b) => b[1] - a[1]);
+}
+
 /** Fabrique un bloc de barres horizontales. */
 function htmlBarres(titre, lignes) {
   const max = Math.max(...lignes.map((l) => l[1]), 1);
@@ -253,6 +293,7 @@ function afficherStats() {
       <div><b>${nbClasses}</b>classées ★</div>
     </div>
     ${htmlBarres("Par région", parRegion)}
+    ${htmlBarres("Par classement", totauxClassement())}
     ${htmlBarres("Par année", parAnnee)}`;
 }
 
@@ -322,7 +363,8 @@ function ouvrirFiche(cave, ligne) {
       <dt>Appellation</dt><dd>${echapper(vin.appellation || "—")}</dd>
       <dt>Région</dt><dd>${echapper(vin.region)}</dd>
       <dt>Garde</dt><dd>${garde}</dd>
-      ${classe ? `<dt>Classement</dt><dd>★ ${echapper(classe.classement)}</dd>` : ""}
+      ${classe ? `<dt>Classement</dt><dd>★ ${echapper(classe.classement)}${
+        classe.famille ? `<br><span class="discret">${echapper(classe.famille)}${classe.sousFamille ? " · " + echapper(classe.sousFamille) : ""}</span>` : ""}</dd>` : ""}
       ${vin.deplacement ? `<dt>À déplacer</dt><dd>${echapper(vin.deplacement)}</dd>` : ""}
       <dt>Notes</dt><dd>${notes}</dd>
     </dl>
