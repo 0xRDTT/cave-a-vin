@@ -84,14 +84,17 @@
     <form method="dialog" id="form-reglages">
       <h2>Réglages</h2>
       <label>Adresse de l'API (se termine par /exec)
-        <input id="champ-url" type="url" required placeholder="https://script.google.com/macros/s/…/exec">
+        <input id="champ-url" type="url" required placeholder="https://script.google.com/macros/s/…/exec" autocapitalize="off" autocorrect="off" spellcheck="false">
       </label>
       <label>Clé secrète
-        <input id="champ-cle" type="password" required autocomplete="off">
+        <input id="champ-cle" type="password" required autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
       </label>
+      <p id="erreur-reglages" class="erreur" hidden></p>
       <p class="discret">Ces deux informations restent sur cet appareil.</p>
       <div class="boutons">
-        <button value="annuler" formnovalidate>Annuler</button>
+        <!-- type="button" : ce bouton n'envoie PAS le formulaire. Ainsi, la touche
+             Entrée du clavier (ou « OK » sur Android) déclenche bien « Enregistrer ». -->
+        <button type="button" id="btn-annuler">Annuler</button>
         <button value="ok" class="principal">Enregistrer</button>
       </div>
     </form>

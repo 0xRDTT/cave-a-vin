@@ -120,3 +120,5 @@ dialog dd { margin: 0; overflow-wrap: anywhere; }
 .boutons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .boutons button { padding: 10px 16px; border-radius: 10px; border: 1px solid var(--bordure); background: var(--carte); cursor: pointer; }
 .boutons .principal { background: var(--vin); color: var(--fond); border-color: var(--vin); }
+
+.erreur { color: var(--urgent); font-size: 14px; margin: 4px 0; }

@@ -339,13 +339,28 @@ function ouvrirReglages() {
   $("#reglages").showModal();
 }
 
-// À la fermeture de la fenêtre : si on a cliqué « Enregistrer », on garde et on recharge.
-$("#reglages").addEventListener("close", () => {
-  if ($("#reglages").returnValue !== "ok") return;
-  ecrireStockage("apiUrl", $("#champ-url").value.trim());
-  ecrireStockage("apiCle", $("#champ-cle").value.trim());
+// « Enregistrer » (bouton ou touche Entrée) : on vérifie, on garde, on recharge.
+$("#form-reglages").addEventListener("submit", (e) => {
+  const url = $("#champ-url").value.trim();
+  const cle = $("#champ-cle").value.trim();
+
+  // Piège classique : mettre l'adresse de l'app GitHub au lieu de celle de Google.
+  if (!url.startsWith("https://script.google.com/") || !url.endsWith("/exec")) {
+    e.preventDefault(); // la fenêtre reste ouverte
+    $("#erreur-reglages").textContent =
+      "L'adresse doit commencer par https://script.google.com/ et finir par /exec (sans ?cle=…).";
+    $("#erreur-reglages").hidden = false;
+    return;
+  }
+
+  $("#erreur-reglages").hidden = true;
+  ecrireStockage("apiUrl", url);
+  ecrireStockage("apiCle", cle);
   charger();
 });
+
+// « Annuler » : on ferme sans rien changer.
+$("#btn-annuler").addEventListener("click", () => $("#reglages").close());
 
 
 // ---- Bandeau d'information ---------------------------------------
