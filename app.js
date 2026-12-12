@@ -9,8 +9,9 @@
  *  2. On demande la liste à jour à l'API (Apps Script).
  *  3. On affiche : la cave (avec recherche et filtres), les alertes,
  *     les stats et la feuille Notes.
- *  4. Le bouton « + » ouvre les actions (ajouter, retirer, déplacer),
+ *  4. Le bouton « + » ouvre les actions (scanner, ajouter, retirer, déplacer),
  *     qui écrivent dans le Sheet via l'API (requête POST).
+ *     Le scan d'étiquette est dans le fichier scan.js.
  *
  * Tout le code est « à plat » : des fonctions simples, appelées
  * les unes après les autres. Pas de framework.
@@ -374,6 +375,10 @@ function ouvrirFiche(cave, ligne) {
       ${vin.deplacement ? `<dt>À déplacer</dt><dd>🚚 ${texteDeplacement(vin)}</dd>` : ""}
       <dt>Notes</dt><dd>${notes}</dd>
     </dl>
+    <div class="liens-cote">
+      <span class="discret">Cote / prix :</span>
+      ${liensCote(vin)}
+    </div>
     <div class="boutons">
       <button type="button" id="f-deplacer">🚚 ${vin.deplacement ? "Modifier le déplacement" : "À déplacer"}</button>
       <button type="button" id="f-retirer">🍷 Retirer</button>
@@ -384,6 +389,26 @@ function ouvrirFiche(cave, ligne) {
   $("#f-fermer").onclick = () => $("#fiche").close();
   $("#f-retirer").onclick = () => { $("#fiche").close(); formRetirer(vin); };
   $("#f-deplacer").onclick = () => { $("#fiche").close(); formMarquer(vin); };
+}
+
+
+/**
+ * Liens qui lancent la recherche du vin sur les sites de cote et de prix.
+ * encodeURIComponent : transforme les espaces et accents pour une adresse web.
+ *  - iDealwine et Cavissima ont une page de recherche directe.
+ *  - Château Net n'en a pas qu'on puisse appeler par une adresse : on passe
+ *    par une recherche Google limitée à leur site.
+ */
+function liensCote(vin) {
+  const recherche = (vin.nom + " " + (vin.annee || "")).trim();
+  const q = encodeURIComponent(recherche);
+  const liens = [
+    ["iDealwine", "https://www.idealwine.com/fr/acheter-du-vin/search-" + q],
+    ["Cavissima", "https://www.cavissima.com/search?q=" + q],
+    ["Château Net", "https://www.google.com/search?q=" + encodeURIComponent("site:chateaunet.com " + recherche)]
+  ];
+  return liens.map(([nom, url]) =>
+    `<a href="${echapper(url)}" target="_blank" rel="noopener">${nom}</a>`).join("");
 }
 
 
@@ -486,12 +511,22 @@ function toast(message) {
 async function envoyer(action, infos) {
   const url = lireStockage("apiUrl");
   const cle = lireStockage("apiCle");
-  const reponse = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify(Object.assign({ cle: cle, action: action }, infos))
-  });
-  const json = await reponse.json();
+  let json;
+  try {
+    const reponse = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(Object.assign({ cle: cle, action: action }, infos))
+    });
+    json = await reponse.json();
+  } catch (e) {
+    // « Failed to fetch » : pas de réseau, ou Google a renvoyé une page
+    // d'erreur au lieu de la réponse de l'API (souvent : déploiement à refaire).
+    throw new Error(navigator.onLine === false
+      ? "Pas de réseau. Réessaie quand tu as du réseau."
+      : "Le Sheet n'a pas répondu correctement. Appuie sur ⟳ puis réessaie. Si ça recommence : " +
+        "Apps Script > Déployer > Gérer les déploiements > ✏️ > Nouvelle version > Déployer.");
+  }
   if (!json.ok) throw new Error(json.erreur || "Erreur inconnue");
 
   // La réponse contient toute la cave à jour : on l'affiche directement.
@@ -552,11 +587,13 @@ function ouvrirMenu() {
   ouvrirAction(`
     <h2>Que veux-tu faire ?</h2>
     <div class="menu-actions">
+      <button id="m-scanner">📷 Scanner une étiquette<small>Photo → formulaire pré-rempli</small></button>
       <button id="m-ajouter">➕ Ajouter une bouteille<small>Achat, cadeau reçu…</small></button>
       <button id="m-retirer">🍷 Retirer une bouteille<small>Bue ou offerte</small></button>
       <button id="m-deplacer">🚚 Déplacements à faire (${nb})<small>Valider ce que tu as emporté</small></button>
     </div>
     <div class="boutons"><button type="button" class="btn-fermer">Fermer</button></div>`);
+  $("#m-scanner").onclick = () => lancerScan();   // dans scan.js
   $("#m-ajouter").onclick = () => formAjouter();
   $("#m-retirer").onclick = () => choisirVin("Retirer quelle bouteille ?", formRetirer);
   $("#m-deplacer").onclick = () => listeDeplacements();
@@ -566,7 +603,12 @@ function ouvrirMenu() {
 
 // ---- 2. Ajouter --------------------------------------------------------
 
-function formAjouter() {
+/**
+ * Formulaire d'ajout. « pre » (facultatif) contient les valeurs trouvées
+ * par le scan : { nom, annee, appellation, garde, remarques, texteLu }.
+ */
+function formAjouter(pre) {
+  pre = pre || {};
   // Suggestions : les noms et appellations déjà présents (évite les fautes de frappe).
   const unique = (liste) => [...new Set(liste.filter(Boolean))].sort((a, b) => a.localeCompare(b));
   $("#liste-noms").innerHTML = unique(donnees.vins.map((v) => v.nom)).map((n) => `<option value="${echapper(n)}">`).join("");
@@ -574,14 +616,15 @@ function formAjouter() {
 
   ouvrirAction(`
     <h2>Ajouter une bouteille</h2>
+    ${pre.texteLu != null ? htmlResultatScan(pre) : ""}
     <form class="actions-form">
-      <label>Nom<input name="nom" list="liste-noms" required autocomplete="off"></label>
+      <label>Nom<input name="nom" list="liste-noms" required autocomplete="off" value="${echapper(pre.nom || "")}"></label>
       <div class="deux">
-        <label>Année<input name="annee" inputmode="numeric" placeholder="2022"></label>
+        <label>Année<input name="annee" inputmode="numeric" placeholder="2022" value="${echapper(pre.annee || "")}"></label>
         <label>Quantité<input name="quantite" type="number" min="1" value="1" required></label>
       </div>
-      <label>Appellation<input name="appellation" list="liste-appellations" autocomplete="off"></label>
-      <label>Potentiel de garde<input name="garde" placeholder="5-10 ans (facultatif)"></label>
+      <label>Appellation<input name="appellation" list="liste-appellations" autocomplete="off" value="${echapper(pre.appellation || "")}"></label>
+      <label>Potentiel de garde<input name="garde" placeholder="5-10 ans (facultatif)" value="${echapper(pre.garde || "")}"></label>
       <label>Notes<textarea name="notes" placeholder="Prix, où acheté, cadeau de…"></textarea></label>
       <label>Cave
         <select name="cave"><option>Parigny</option><option>Pessac</option></select>
@@ -605,6 +648,19 @@ function formAjouter() {
       cave: f.get("cave"), aDeplacer: f.get("deplacer") ? f.get("aDeplacer") : 0
     }
   }));
+}
+
+
+/** Encadré au-dessus du formulaire après un scan : remarques + texte lu. */
+function htmlResultatScan(pre) {
+  const remarques = (pre.remarques || []).map((r) => `<li>${echapper(r)}</li>`).join("");
+  return `
+    <div class="scan-resultat">
+      <b>📷 Lu sur l'étiquette : vérifie avant d'ajouter.</b>
+      ${remarques ? `<ul>${remarques}</ul>` : ""}
+      <details><summary>Texte lu</summary><pre>${echapper(pre.texteLu.trim() || "(rien de lisible)")}</pre></details>
+      <button type="button" class="lien" onclick="lancerScan()">Reprendre une photo</button>
+    </div>`;
 }
 
 

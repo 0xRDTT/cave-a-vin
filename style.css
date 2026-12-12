@@ -171,3 +171,21 @@ dialog dd { margin: 0; overflow-wrap: anywhere; }
 .boutons .principal { background: var(--vin); color: var(--fond); border-color: var(--vin); }
 
 .erreur { color: var(--urgent); font-size: 14px; margin: 4px 0; }
+
+/* ===== Liens de cote (fiche d'un vin) ===== */
+.liens-cote { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
+.liens-cote a {
+  padding: 6px 12px; border-radius: 16px; border: 1px solid var(--or);
+  color: var(--or); text-decoration: none; font-size: 14px;
+}
+
+/* ===== Scan d'étiquette ===== */
+.piste-scan { height: 8px; border-radius: 4px; background: var(--bordure); overflow: hidden; margin: 12px 0; }
+#scan-barre { height: 100%; width: 0; background: var(--vin); transition: width 0.3s; }
+.scan-resultat {
+  background: var(--fond); border: 1px solid var(--bordure); border-radius: 12px;
+  padding: 10px 12px; font-size: 14px; margin-bottom: 8px;
+}
+.scan-resultat ul { margin: 6px 0; padding-left: 18px; }
+.scan-resultat pre { white-space: pre-wrap; font-size: 12px; max-height: 30vh; overflow-y: auto; }
+button.lien { border: 0; background: none; color: var(--vin); padding: 4px 0; cursor: pointer; text-decoration: underline; }
