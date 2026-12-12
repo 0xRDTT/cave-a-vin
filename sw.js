@@ -6,7 +6,7 @@
  * Quand tu modifies un fichier de l'app, augmente le numéro de VERSION :
  * le téléphone saura qu'il doit recharger les fichiers.
  */
-const VERSION = "cave-v5";
+const VERSION = "cave-v6";
 const FICHIERS = ["./", "index.html", "style.css", "app.js", "scan.js", "manifest.webmanifest", "icon.svg", "icon-192.png"];
 
 // Installation : on met les fichiers en cache.

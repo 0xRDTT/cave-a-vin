@@ -189,3 +189,6 @@ dialog dd { margin: 0; overflow-wrap: anywhere; }
 .scan-resultat ul { margin: 6px 0; padding-left: 18px; }
 .scan-resultat pre { white-space: pre-wrap; font-size: 12px; max-height: 30vh; overflow-y: auto; }
 button.lien { border: 0; background: none; color: var(--vin); padding: 4px 0; cursor: pointer; text-decoration: underline; }
+
+/* Un élément marqué « hidden » reste caché, même si une autre règle lui donne un display. */
+[hidden] { display: none !important; }
